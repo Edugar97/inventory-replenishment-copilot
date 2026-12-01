@@ -1,0 +1,16 @@
+# Python 3.11-3.13
+# Phase 0-1: extraction from SQL Server
+pandas>=2.2,<3          # statsforecast 2.x does not support pandas 3 yet
+pyodbc>=5.1
+SQLAlchemy>=2.0
+python-dotenv>=1.0
+
+# Phase 2-3: forecasting and replenishment policy
+statsforecast>=2.0,<3
+
+# Phase 4: analytics layer and dashboard
+duckdb>=1.1
+streamlit>=1.40
+
+# Phase 5: MCP agent (align the version with sap-b1-mcp before starting the phase)
+mcp>=1.2

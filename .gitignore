@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets and local settings
+.env
+.streamlit/secrets.toml
+.vscode/
+
+# Data: local exports stay out of Git until the Phase 4 snapshot
+data/*
+!data/.gitkeep
+*.bak
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
