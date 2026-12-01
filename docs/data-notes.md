@@ -13,7 +13,7 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
 - **Original (still visible as commented-out code):** roughly 30–90 orders per weekday, scaled by fixed yearly factors (×1.26 from 2017 onwards).
 - **Impact:** simulating the revised formula from mid-2016 to late 2026 gives a daily volume 10–35 times higher than in 2016 — a run measured in days and a much larger database. Only the revised generator produces trend and seasonality for Phase 2 to find.
 - **Check:** the revised generator needs the table `DataLoadSimulation.SeasonVariation`. `sql/01_extend_data_to_current_date.sql` stops if it exists; `sql/02_sanity_checks.sql` §1 reports it.
-- **Status:** to confirm.
+- **Status:** ✅ **Confirmed: original revision** (2026-11-26). The extension added 3,829 days and brought the total to 328,420 orders, with no compounding growth.
 
 ## N-2 · Demand is random by design
 
@@ -35,14 +35,20 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
 - [ReceivePurchaseOrders](https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/DataLoadSimulation/Stored%20Procedures/ReceivePurchaseOrders.sql) runs on weekdays at 07:00 and receives every open order whose `ExpectedDeliveryDate >= today` — the comparison is reversed. Orders arrive the next weekday whatever `LeadTimeDays` says, and an order whose expected date has passed is never received.
 - **Impact:** observed lead times are an artifact of the simulation. The policy uses the declared `LeadTimeDays`, and the reconciliation report lists purchase orders that never close.
 - **Check:** `sql/02_sanity_checks.sql` §6 (declared vs. observed lead time) and §5 (oldest open order).
-- **Status:** to confirm.
+- **Status:** ✅ **Confirmed** (2026-11-26). Across 35,075 received PO lines, observed lead time averages 1.45 days (min 1, max 3) against 9.95 declared. Only 9 lines are open, the oldest from the last simulated day, so in this backup no order stays open forever.
 
-## N-5 · On-hand drifts away from the stock ledger
+## N-5 · Purchasing inflates itself; on-hand never catches up
 
-- In the same procedure, the `UPDATE` of `Warehouse.StockItemHoldings` joins every purchase-order line of each item but does not filter on the order being received. Each receipt adds an arbitrary past quantity to every item with purchase history, while `Warehouse.StockItemTransactions` records only the real receipt.
-- **Impact:** `QuantityOnHand` should sit well above what the ledger supports, and the inflated stock means fewer reorders and almost no backorders. The Phase 1 reconciliation report sizes the gap; later phases rebuild stock from the ledger and replay both policies in simulation instead of trusting `QuantityOnHand`.
-- **Check:** `sql/02_sanity_checks.sql` §7–§8.
-- **Status:** to confirm.
+- **Predicted from master:** the receipt `UPDATE` of `Warehouse.StockItemHoldings` does not filter on the order being received, so on-hand and ledger should drift apart.
+- **Found in the data:** they do drift apart — none of the 227 items reconcile — but the ledger is not the faulty side. Receipts in `Warehouse.StockItemTransactions` match the purchase-order lines exactly (8,489 of 8,491 orders; the other 2 are still open). The inflation is in the purchases themselves: 3,151 million units bought against 41.6 million sold, with yearly purchases growing from 8.5 million (2013) to 427 million (2025) while the number of orders stays near 610 a year.
+- **Root cause (chain):**
+  1. Order lines that cannot be picked are never closed and pile up (N-7): about 1.48 million units by the end of 2024.
+  2. `PlaceSupplierOrders` (N-3) subtracts those units as *allocated* every day: inventory position = on hand + on order − allocated.
+  3. Allocated only grows, so each day the rule finds a bigger shortfall and orders more: ~1.57 million units a day in 2025 × the ordering days ≈ the 427 million bought that year.
+  4. `QuantityOnHand` does not rise with those receipts (143 million on hand vs. 3,110 million in the ledger), so the old lines never find stock and the loop continues.
+- **Impact:** neither the historical purchases nor `QuantityOnHand` describe a sane policy. Phase 3 replays both the baseline rule and the proposed policy in simulation, driven only by demand from order lines, with its own stock.
+- **Check:** `sql/02_sanity_checks.sql` §7–§8, `sql/10_ledger_by_transaction_type.sql`, and the never-picked query in N-7.
+- **Status:** ✅ **Root cause found** (2026-12-01).
 
 ## N-6 · Backorders move lines, they don't duplicate them
 
@@ -50,3 +56,10 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
 - **Impact:** summing `Sales.OrderLines.Quantity` by `Sales.Orders.OrderDate` gives unconstrained demand without double counting. Invoice lines would understate demand whenever stock ran out.
 - **Check:** Phase 1 demand view — order-line totals vs. invoice-line totals.
 - **Status:** to confirm.
+
+## N-7 · Some order lines are never picked
+
+- `PickStockForCustomerOrders` picks a line only when available stock covers it. Lines that never find stock stay open forever: 288 lines in 2013, rising to 1,673 in 2025, for about 1.85 million units over the whole history.
+- **Impact:** they feed the purchasing loop in N-5. For demand they are still real customer requests, so the Phase 1 demand view keeps them (unconstrained demand), while the simulation treats them as demand on their order date, not as permanent allocations.
+- **Check:** order lines with `PickingCompletedWhen IS NULL`, by order year.
+- **Status:** ✅ **Confirmed** (2026-12-01).

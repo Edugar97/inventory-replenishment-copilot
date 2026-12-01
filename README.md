@@ -2,7 +2,7 @@
 
 > Demand forecasting, reorder policy and a human-in-the-loop AI agent on top of ERP-style data (Microsoft WideWorldImporters).
 
-**Status:** 🚧 Work in progress — Phase 0 (environment setup)
+**Status:** 🚧 Work in progress — Phase 1 (data reconciliation)
 
 ## The problem
 
@@ -10,7 +10,7 @@ Distributors carry thousands of SKUs. Many sell irregularly, lead times vary by 
 
 ## Data first
 
-WideWorldImporters is simulated by stored procedures, so before modelling anything I read the generator's source code. [docs/data-notes.md](docs/data-notes.md) records six behaviours the later phases must handle — among them receipts that ignore supplier lead times and an on-hand balance that drifts away from the stock ledger. Each one is checked against the restored database before it is relied on.
+WideWorldImporters is simulated by stored procedures, so before modelling anything I read the generator's source code. [docs/data-notes.md](docs/data-notes.md) records seven behaviours the later phases must handle — among them receipts that ignore supplier lead times and a purchasing rule that inflates itself: never-picked order lines pile up as allocated stock, so the simulated company buys 76 times what it sells. Each one is checked against the restored database before it is relied on.
 
 ## Architecture (planned)
 
@@ -31,8 +31,8 @@ DuckDB (portable analytics layer)
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Environment: SQL Server 2025 Developer, WideWorldImporters, repo | 🚧 |
-| 1 | SQL views + stock reconciliation report (ledger vs. on-hand) | ⏳ |
+| 0 | Environment: SQL Server 2025 Developer, WideWorldImporters, repo | ✅ |
+| 1 | SQL views + stock reconciliation report (ledger vs. on-hand) | 🚧 |
 | 2 | Demand classification + forecasting with backtesting | ⏳ |
 | 3 | Reorder policy + simulation vs. the database's own policy | ⏳ |
 | 4 | DuckDB export + Streamlit dashboard | ⏳ |
