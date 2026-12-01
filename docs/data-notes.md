@@ -19,8 +19,8 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
 
 - Each order has 2–5 lines. Each line picks a stock item at random and orders 1–10 outer packs (`QuantityPerOuter × (1 + FLOOR(RAND() × 10))`). Saturdays run at 50 % and Sundays at 0 % of a weekday ([CreateCustomerOrders](https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/DataLoadSimulation/Stored%20Procedures/CreateCustomerOrders.sql)).
 - **Impact:** items have no individual demand pattern beyond those rules. With about 227 items and a similar number of order lines per weekday, each item sells on roughly two weekdays out of three: daily series look intermittent, weekly series look smooth. Phase 2 must classify demand at the granularity orders are actually placed (weekly) and report honestly whether any model beats a simple average.
-- **Check:** Phase 1 demand view — share of zero-demand days, ADI and CV² per item.
-- **Status:** to confirm.
+- **Check:** `sql/12_demand_views.sql` checks 3–4.
+- **Status:** ✅ **Confirmed** (2026-12-01). Monday–Friday average 48 units per item per day, Saturday 24, Sunday 0. Each item sells on 2 of 3 weekdays (66.7 %). Over the last three years 36.8 % of daily periods have no demand against 0.24 % of weekly periods, so Phase 2 forecasts by week.
 
 ## N-3 · The baseline policy to beat
 
@@ -28,7 +28,7 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
 - The rounding is `CEILING(int / int)`: integer division truncates first, so it actually rounds down and under-orders by up to one outer.
 - **Impact:** Phase 3 replays this exact rule, quirk included, as the baseline to compare against.
 - **Check:** Phase 3 — replay the rule over history and compare with the purchase orders in the data.
-- **Status:** to confirm.
+- **Status:** partly confirmed (2026-12-01): orders are placed on Saturdays too (2,721 received lines), and item 193 has exactly as many units on order as allocated (363,144), as the rule predicts. Full replay in Phase 3.
 
 ## N-4 · Receipts ignore the lead time
 
@@ -48,18 +48,25 @@ WideWorldImporters is not real ERP data. Stored procedures in the `DataLoadSimul
   4. `QuantityOnHand` does not rise with those receipts (143 million on hand vs. 3,110 million in the ledger), so the old lines never find stock and the loop continues.
 - **Impact:** neither the historical purchases nor `QuantityOnHand` describe a sane policy. Phase 3 replays both the baseline rule and the proposed policy in simulation, driven only by demand from order lines, with its own stock.
 - **Check:** `sql/02_sanity_checks.sql` §7–§8, `sql/10_ledger_by_transaction_type.sql`, and the never-picked query in N-7.
-- **Status:** ✅ **Root cause found** (2026-12-01).
+- **Status:** ✅ **Root cause found** (2026-12-01). Item by item, the never-picked backlog and over-buying (units bought per unit ordered) correlate at 0.935 across the 227 items (`sql/14_stock_position_and_reconciliation.sql` check 2).
 
 ## N-6 · Backorders move lines, they don't duplicate them
 
 - When an order cannot be fully picked, [InvoicePickedOrders](https://github.com/microsoft/sql-server-samples/blob/master/samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/DataLoadSimulation/Stored%20Procedures/InvoicePickedOrders.sql) creates a backorder with the same `OrderDate` and moves the unpicked lines to it.
 - **Impact:** summing `Sales.OrderLines.Quantity` by `Sales.Orders.OrderDate` gives unconstrained demand without double counting. Invoice lines would understate demand whenever stock ran out.
-- **Check:** Phase 1 demand view — order-line totals vs. invoice-line totals.
-- **Status:** to confirm.
+- **Check:** `sql/12_demand_views.sql` checks 1–2.
+- **Status:** ✅ **Confirmed** (2026-12-01). The demand views add up to exactly the 43,406,636 units in `Sales.OrderLines`, and the yearly gap between ordered and invoiced units equals the never-picked units of N-7 (e.g. 33,548 in 2013).
 
 ## N-7 · Some order lines are never picked
 
 - `PickStockForCustomerOrders` picks a line only when available stock covers it. Lines that never find stock stay open forever: 288 lines in 2013, rising to 1,673 in 2025, for about 1.85 million units over the whole history.
 - **Impact:** they feed the purchasing loop in N-5. For demand they are still real customer requests, so the Phase 1 demand view keeps them (unconstrained demand), while the simulation treats them as demand on their order date, not as permanent allocations.
 - **Check:** order lines with `PickingCompletedWhen IS NULL`, by order year.
+- **Status:** ✅ **Confirmed** (2026-12-01).
+
+## N-8 · The baseline's reorder levels ignore demand
+
+- `Warehouse.StockItemHoldings` sets `ReorderLevel` and `TargetStockLevel` far below what items sell. Item 192 sells about 1,321 units a week with a reorder level of 20 and a target of 50; the best-selling items look the same.
+- **Impact:** replaying WWI's rule with these parameters would run out of stock almost every week, so beating it proves nothing. Phase 3 compares the proposed policy against two baselines: WWI's rule as it is, and a reasonable one (order enough to cover the last four weeks of demand plus the lead time).
+- **Check:** `sql/14_stock_position_and_reconciliation.sql` check 3.
 - **Status:** ✅ **Confirmed** (2026-12-01).

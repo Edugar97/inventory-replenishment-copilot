@@ -10,7 +10,7 @@ Distributors carry thousands of SKUs. Many sell irregularly, lead times vary by 
 
 ## Data first
 
-WideWorldImporters is simulated by stored procedures, so before modelling anything I read the generator's source code. [docs/data-notes.md](docs/data-notes.md) records seven behaviours the later phases must handle — among them receipts that ignore supplier lead times and a purchasing rule that inflates itself: never-picked order lines pile up as allocated stock, so the simulated company buys 76 times what it sells. Each one is checked against the restored database before it is relied on.
+WideWorldImporters is simulated by stored procedures, so before modelling anything I read the generator's source code. [docs/data-notes.md](docs/data-notes.md) records eight behaviours the later phases must handle — among them receipts that ignore supplier lead times and a purchasing rule that inflates itself: never-picked order lines pile up as allocated stock, so the simulated company buys 76 times what it sells. Each one is checked against the restored database before it is relied on.
 
 ## Architecture (planned)
 
@@ -53,7 +53,7 @@ docs/   setup guide, data notes and design decisions
 data/   local exports (DuckDB / Parquet) — not committed until Phase 4
 ```
 
-## How to run (Phase 0)
+## How to run
 
 Full walkthrough: [docs/setup-windows.md](docs/setup-windows.md).
 
@@ -64,8 +64,14 @@ Full walkthrough: [docs/setup-windows.md](docs/setup-windows.md).
    - `sql/01_extend_data_to_current_date.sql` — simulate 2016 → yesterday (hours; read its header first)
    - `sql/01b_repair_after_extension.sql` — only if the extension fails at the end or is cancelled
    - `sql/02_sanity_checks.sql` — environment checks and first data measurements
-4. Create a virtual environment and install `requirements.txt` (Python 3.11–3.13).
-5. Copy `.env.example` to `.env` and run `python src/check_connection.py`.
+4. Phase 1 — run in order; each script creates its objects in the `rpl` schema and ends with its checks:
+   - `sql/10_ledger_by_transaction_type.sql` — where the stock-ledger inflation comes from
+   - `sql/11_schema_and_calendar.sql` — `rpl` schema, as-of date and calendar
+   - `sql/12_demand_views.sql` — daily and weekly demand per item
+   - `sql/13_purchasing_views.sql` — open purchase orders and supplier lead times
+   - `sql/14_stock_position_and_reconciliation.sql` — reconciliation report and stock position
+5. Create a virtual environment and install `requirements.txt` (Python 3.11–3.13).
+6. Copy `.env.example` to `.env` and run `python src/check_connection.py`.
 
 Design decisions are logged in [docs/decisions.md](docs/decisions.md).
 
